@@ -6,8 +6,15 @@ set -euo pipefail
 # curl and wget write their HSTS/Alt-Svc caches here but never create the
 # folders. The paths match ~/.curlrc and ~/.config/wget/wgetrc.
 state="$HOME/.local/state"
-mkdir -p "$state/curl" "$state/wget"
-chmod 700 "$state/curl" "$state/wget"
+mkdir -p "$state/curl" "$state/wget" "$state/less" "$state/node" "$state/zsh"
+chmod 700 "$state/curl" "$state/wget" "$state/less" "$state/node" "$state/zsh"
+
+# zsh history moved from ~/.cache/zsh to ~/.local/state/zsh: carry it over once
+old_hist="${XDG_CACHE_HOME:-$HOME/.cache}/zsh/history"
+if [ -s "$old_hist" ] && [ ! -s "$state/zsh/history" ]; then
+  mv "$old_hist" "$state/zsh/history"
+  chmod 600 "$state/zsh/history"
+fi
 
 # Credentials: owner-only access, only where the files already exist
 lock_dir()  { [ -d "$1" ] && chmod 700 "$1" || true; }

@@ -36,8 +36,6 @@ if [[ -z "${SSH_CONNECTION:-}" ]] && (( $+commands[${WAYLAND_SESSION:-Hyprland}]
   unsetopt PROMPT_SP 2>/dev/null
 
   if [[ "$TTY" == /dev/tty1 && -z "${WAYLAND_DISPLAY:-}" ]]; then
-    # TTY keymap; sudo -n never prompts and does nothing without a NOPASSWD rule
-    [[ -r "$XDG_DATA_HOME/larbs/ttymaps.kmap" ]] && sudo -n loadkeys "$XDG_DATA_HOME/larbs/ttymaps.kmap" 2>/dev/null
     exec "${WAYLAND_SESSION:-Hyprland}"
   fi
 fi

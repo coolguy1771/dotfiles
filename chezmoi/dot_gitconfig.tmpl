@@ -1,7 +1,9 @@
 [user]
   name = {{ .name }}
   email = {{ .email }}
+{{- if .signingKey }}
   signingKey = {{ .signingKey }}
+{{- end }}
 [gpg]
   format = ssh
 [gpg "ssh"]
@@ -13,30 +15,50 @@
   autocrlf = input
   editor = nvim
   excludesfile = {{ .chezmoi.homeDir }}/.gitignore_global
+{{- if lookPath "delta" }}
+  pager = delta
+{{- end }}
   # Performance: cache untracked-file scans{{ if eq .chezmoi.os "darwin" }} and use the built-in file watcher{{ end }}
   untrackedCache = true
 {{- if eq .chezmoi.os "darwin" }}
   fsmonitor = true
 {{- end }}
+{{- if lookPath "delta" }}
+[interactive]
+  diffFilter = delta --color-only
+[delta]
+  navigate = true
+  line-numbers = true
+  side-by-side = false
+  syntax-theme = Dracula
+{{- end }}
 [commit]
+{{- if .signingKey }}
   gpgsign = true
+{{- end }}
   verbose = true
 [tag]
+{{- if .signingKey }}
   gpgSign = true
+{{- end }}
   forceSignAnnotated = true
 [merge]
-  ff = only
+  ff = false
   conflictStyle = zdiff3
 [pull]
   rebase = true
 [rebase]
+  autoSquash = true
   autoStash = true
   updateRefs = true
 [rerere]
   enabled = true
+  autoUpdate = true
 [diff]
   algorithm = histogram
   colorMoved = default
+  mnemonicPrefix = true
+  renames = true
 [status]
   submoduleSummary = false
 [init]
@@ -49,6 +71,10 @@
   autoSetupRemote = true
 [branch]
   sort = -committerdate
+[column]
+  ui = auto
+[log]
+  date = iso
 [help]
   autocorrect = prompt
 [transfer]
@@ -63,6 +89,33 @@
   clean = git-lfs clean -- %f
 [url "ssh://git@github.com/"]
   pushInsteadOf = https://github.com/
+[alias]
+  # Status / log
+  s = status -sb
+  l = log --oneline --decorate -20
+  lg = log --graph --pretty=format:'%C(auto)%h%d %s %C(dim)(%cr) %C(bold blue)<%an>%Creset' --abbrev-commit
+  last = log -1 HEAD --stat
+  # Branch
+  br = branch
+  co = checkout
+  sw = switch
+  # Common workflow
+  unstage = reset HEAD --
+  amend = commit --amend --no-edit
+  reword = commit --amend
+  wip = !git add -A && git commit -m 'wip'
+  unwip = reset HEAD~1
+  # Safety
+  please = push --force-with-lease
+  # Maintenance
+  cleanup-merged = !git branch --merged main | grep -vE '^\\*|^\\s*main$|^\\s*master$' | xargs -n 1 -r git branch -d
+  # Inspection
+  who = shortlog -s -n --no-merges
+  root = rev-parse --show-toplevel
+  # Stash
+  stsh = stash --keep-index
+  staash = stash --include-untracked
+  staaash = stash --all
 [include]
   # Machine-local settings, not managed by chezmoi (tools write here via --file)
   path = ~/.config/git/local

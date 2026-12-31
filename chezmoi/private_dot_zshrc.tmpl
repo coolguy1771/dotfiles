@@ -10,11 +10,12 @@ stty stop undef 2>/dev/null
 export GPG_TTY=$TTY
 
 # --- History ----------------------------------------------------------------------
-HISTFILE="$ZSH_CACHE_DIR/history"
+HISTFILE="$XDG_STATE_HOME/zsh/history"
+[[ -d "${HISTFILE:h}" ]] || mkdir -p -m 700 "${HISTFILE:h}"
 HISTSIZE=200000
 SAVEHIST=200000
 setopt extended_history       # timestamps
-setopt inc_append_history     # write as you go
+setopt share_history          # write as you go, and share across open shells
 setopt hist_ignore_dups hist_reduce_blanks
 setopt hist_ignore_space      # a leading space keeps secrets out of history
 setopt hist_verify            # show !! expansions before running them
@@ -154,9 +155,21 @@ GREETINGS=(
 print -P "%F{214}This terminal session brought to you in part by ${GREETINGS[RANDOM % $#GREETINGS + 1]}%f"
 unset GREETINGS
 
+# --- Autosuggestions (load before syntax highlighting) ----------------------------
+for _f in \
+  "${HOMEBREW_PREFIX:-/nonexistent}/share/zsh-autosuggestions/zsh-autosuggestions.zsh" \
+  /usr/share/zsh-autosuggestions/zsh-autosuggestions.zsh \
+  /usr/share/zsh/plugins/zsh-autosuggestions/zsh-autosuggestions.zsh; do
+  [[ -r $_f ]] && { source "$_f"; break; }
+done
+unset _f
+ZSH_AUTOSUGGEST_STRATEGY=(history completion)
+ZSH_AUTOSUGGEST_BUFFER_MAX_SIZE=20
+
 # --- Syntax highlighting (must load last) ---------------------------------------------
 for _f in \
   "${HOMEBREW_PREFIX:-/nonexistent}/share/zsh-fast-syntax-highlighting/fast-syntax-highlighting.plugin.zsh" \
+  "${HOMEBREW_PREFIX:-/nonexistent}/opt/zsh-fast-syntax-highlighting/share/zsh-fast-syntax-highlighting/fast-syntax-highlighting.plugin.zsh" \
   /usr/share/zsh/plugins/fast-syntax-highlighting/fast-syntax-highlighting.plugin.zsh \
   "${HOMEBREW_PREFIX:-/nonexistent}/share/zsh-syntax-highlighting/zsh-syntax-highlighting.zsh" \
   /usr/share/zsh/plugins/zsh-syntax-highlighting/zsh-syntax-highlighting.zsh \

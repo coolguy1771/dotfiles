@@ -8,12 +8,15 @@ set -sg escape-time 10
 set -g history-limit 50000
 set -g focus-events on
 set -g display-time 2000
+set -g status-interval 5
+set -g allow-rename off
+setw -g aggressive-resize on
 
 # Colors: true color in modern terminals
 set -g default-terminal "tmux-256color"
 set -as terminal-features ",*:RGB"
 
-# Start windows at 1
+# Start windows at 1, renumber after closing one
 set -g base-index 1
 setw -g pane-base-index 1
 set -g renumber-windows on
@@ -24,12 +27,17 @@ bind r source-file ~/.tmux.conf \; display "Reloaded"
 # Mouse
 set -g mouse on
 
-# Vi keys. Copies go to the system clipboard through OSC 52, which also works over SSH.
+# Vi keys. Copies go to the system clipboard through OSC 52, which also works
+# over SSH; locally they also go through the platform clipboard tool.
 setw -g mode-keys vi
 set -s set-clipboard on
 bind -T copy-mode-vi v send -X begin-selection
 {{- if eq .chezmoi.os "darwin" }}
 bind -T copy-mode-vi y send -X copy-pipe-and-cancel "pbcopy"
+{{- else if lookPath "wl-copy" }}
+bind -T copy-mode-vi y send -X copy-pipe-and-cancel "wl-copy"
+{{- else if lookPath "xclip" }}
+bind -T copy-mode-vi y send -X copy-pipe-and-cancel "xclip -selection clipboard"
 {{- else }}
 bind -T copy-mode-vi y send -X copy-selection-and-cancel
 {{- end }}

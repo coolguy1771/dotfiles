@@ -1,7 +1,13 @@
-{{- /* Asked once per machine on `chezmoi init`; the answer is remembered */ -}}
+{{- /* Asked once per machine on `chezmoi init`; answers are remembered */ -}}
 {{- $personal := promptBoolOnce . "personal" "Is this a personal machine" -}}
-{{- $email := promptStringOnce . "email" "Git email" "twitlin@witl.xyz" -}}
-{{- $signingKey := promptStringOnce . "signingKey" "Git SSH signing public key" "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIPnKXgEGczcu8lGs+DEvRWgI4cSYHkAyTAU6/SMAHjL4" -}}
+{{- $defaultEmail := ternary "twitlin@witl.xyz" "twitlin@cisco.com" $personal -}}
+{{- $defaultKey := "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIPnKXgEGczcu8lGs+DEvRWgI4cSYHkAyTAU6/SMAHjL4" -}}
+{{- if not $personal -}}
+{{- /* Work machines set up before this change stored their key as workSigningKey */ -}}
+{{-   $defaultKey = dig "data" "workSigningKey" "" . | default (dig "workSigningKey" "" .) -}}
+{{- end -}}
+{{- $email := promptStringOnce . "email" "Git email" $defaultEmail -}}
+{{- $signingKey := promptStringOnce . "signingKey" "Git SSH signing public key" $defaultKey -}}
 
 format: yaml
 

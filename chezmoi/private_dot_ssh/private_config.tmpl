@@ -39,19 +39,37 @@ LogLevel ERROR
 Host 192.168.*.* 172.16.*.* 10.*.*.*
   StrictHostKeyChecking no
   UserKnownHostsFile /dev/null
+{{- if not .personal }}
+
+# --- Work: GitHub Enterprise Managed Users account ---------------------------
+Host emu
+  HostName github.com
+  PreferredAuthentications publickey
+  IdentityFile ~/.ssh/ghemu
+{{- end }}
 
 # --- Defaults ---------------------------------------------------------------
 Host *
-  # Identities: the post-quantum hybrid ML-DSA key is offered first. Only the
-  # keys listed here are offered, which avoids "Too many authentication failures".
+  # Identities: the post-quantum hybrid ML-DSA key is offered first.
   IdentityFile ~/.ssh/id_mldsa44_ed25519
+{{- if not .personal }}
+  IdentityFile ~/.ssh/ghemu
+{{- end }}
   IdentityFile ~/.ssh/id_ed25519
   IdentityFile ~/.ssh/id_rsa
+{{- if .personal }}
+  # Offer only the keys listed here, which avoids "Too many authentication
+  # failures". Work machines leave this off so all 1Password agent keys work.
   IdentitiesOnly yes
+{{- else if eq .chezmoi.os "darwin" }}
+  IdentityAgent "~/Library/Group Containers/2BUA8C4S2C.com.1password/t/agent.sock"
+{{- end }}
   AddKeysToAgent yes
 {{- if eq .chezmoi.os "darwin" }}
   UseKeychain yes
 {{- end }}
+  # Store new known_hosts entries hashed, so the file doesn't list where you connect
+  HashKnownHosts yes
   PreferredAuthentications publickey,keyboard-interactive,password
 
   # Key exchange: hybrid post-quantum first (ML-KEM, then sntrup761), then
