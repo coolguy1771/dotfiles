@@ -1,0 +1,23 @@
+#!/usr/bin/env bash
+# Create private state dirs and lock down files that hold credentials.
+# Safe to re-run: it only creates folders and tightens permissions.
+set -euo pipefail
+
+# curl and wget write their HSTS/Alt-Svc caches here but never create the
+# folders. The paths match ~/.curlrc and ~/.config/wget/wgetrc.
+state="$HOME/.local/state"
+mkdir -p "$state/curl" "$state/wget"
+chmod 700 "$state/curl" "$state/wget"
+
+# Credentials: owner-only access, only where the files already exist
+lock_dir()  { [ -d "$1" ] && chmod 700 "$1" || true; }
+lock_file() { [ -f "$1" ] && chmod 600 "$1" || true; }
+
+lock_dir  "$HOME/.kube"
+lock_file "$HOME/.kube/config"
+lock_dir  "$HOME/.docker"
+lock_file "$HOME/.docker/config.json"
+lock_dir  "$HOME/.config/sops"
+lock_file "$HOME/.config/sops/age/keys.txt"
+lock_file "$HOME/.npmrc"
+lock_file "$HOME/.netrc"

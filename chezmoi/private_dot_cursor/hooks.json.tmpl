@@ -1,0 +1,20 @@
+{
+  "version": 1,
+  "hooks": {
+    "beforeShellExecution": [
+      {
+        "command": "{{ .chezmoi.homeDir }}/.cursor/hooks/1password/validate-mounted-env-files.sh"
+      }
+    ],
+    "afterFileEdit": [
+      {
+        "command": "semgrep mcp -k record-file-edit -a cursor"
+      }
+    ],
+    "stop": [
+      {
+        "command": "semgrep mcp -k stop-cli-scan -a cursor"
+      }
+    ]
+  }
+}

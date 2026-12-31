@@ -1,20 +1,96 @@
+# ~/.ssh/config: managed by chezmoi (private_dot_ssh/private_config.tmpl)
+#
+# ssh uses the first value it finds for each option, so host-specific blocks
+# must come before the `Host *` defaults at the bottom.
+#
+# Crypto follows CNSA 2.0 as far as this OpenSSH allows: hybrid post-quantum
+# ML-KEM key exchange, an ML-DSA hybrid identity, AES-256 and SHA-2 512. Classical
+# fallbacks stay at the end of each list so older servers still connect.
+# Each list is filtered at `chezmoi apply` time to what the local `ssh -Q`
+# reports, because an unknown algorithm name is a fatal config error on older
+# OpenSSH (for example Debian 12 and Ubuntu 22.04). Re-run `chezmoi apply`
+# after upgrading OpenSSH to pick up new algorithms.
+{{- $ssh := lookPath "ssh" }}
+{{- $q := dict "kex" "" "cipher" "" "mac" "" "key" "" }}
+{{- if $ssh }}
+{{-   range $k, $_ := $q }}{{ $_ := set $q $k (output $ssh "-Q" $k) }}{{ end }}
+{{- end }}
+{{- $kex := list }}
+{{- range list "mlkem768x25519-sha256" "mlkem768nistp256-sha256" "sntrup761x25519-sha512" "sntrup761x25519-sha512@openssh.com" "curve25519-sha256" "curve25519-sha256@libssh.org" "ecdh-sha2-nistp384" "diffie-hellman-group16-sha512" }}
+{{-   if has . (splitList "\n" $q.kex) }}{{ $kex = append $kex . }}{{ end }}
+{{- end }}
+{{- $ciphers := list }}
+{{- range list "aes256-gcm@openssh.com" "chacha20-poly1305@openssh.com" "aes256-ctr" }}
+{{-   if has . (splitList "\n" $q.cipher) }}{{ $ciphers = append $ciphers . }}{{ end }}
+{{- end }}
+{{- $macs := list }}
+{{- range list "hmac-sha2-512-etm@openssh.com" "hmac-sha2-256-etm@openssh.com" "hmac-sha2-512" }}
+{{-   if has . (splitList "\n" $q.mac) }}{{ $macs = append $macs . }}{{ end }}
+{{- end }}
+{{- $mldsa := contains "mldsa" $q.key }}
+
+IgnoreUnknown UseKeychain
+
+Include ~/.colima/ssh_config
+
 LogLevel ERROR
 
+# --- Lab and private ranges: short-lived hosts, so host keys are not pinned ---
+Host 192.168.*.* 172.16.*.* 10.*.*.*
+  StrictHostKeyChecking no
+  UserKnownHostsFile /dev/null
+
+# --- Defaults ---------------------------------------------------------------
 Host *
-  AddKeysToAgent yes
+  # Identities: the post-quantum hybrid ML-DSA key is offered first. Only the
+  # keys listed here are offered, which avoids "Too many authentication failures".
+  IdentityFile ~/.ssh/id_mldsa44_ed25519
   IdentityFile ~/.ssh/id_ed25519
   IdentityFile ~/.ssh/id_rsa
-{{- if (eq .chezmoi.os "darwin") }}
-  IgnoreUnknown UseKeychain
+  IdentitiesOnly yes
+  AddKeysToAgent yes
+{{- if eq .chezmoi.os "darwin" }}
   UseKeychain yes
 {{- end }}
+  PreferredAuthentications publickey,keyboard-interactive,password
 
-Host 192.168.*.*
-  StrictHostKeyChecking no
-  UserKnownHostsFile /dev/null
-Host 172.16.*.*
-  StrictHostKeyChecking no
-  UserKnownHostsFile /dev/null
-Host 10.*.*.*
-  StrictHostKeyChecking no
-  UserKnownHostsFile /dev/null
+  # Key exchange: hybrid post-quantum first (ML-KEM, then sntrup761), then
+  # classical. No SHA-1 and no groups smaller than 4096 bits.
+{{- if $kex }}
+  KexAlgorithms {{ join "," $kex }}
+{{- end }}
+
+  # Ciphers: AES-256 only, AEAD first. AES-GCM uses hardware AES instructions
+  # (ARMv8, AES-NI) and is the fastest choice on modern CPUs.
+{{- if $ciphers }}
+  Ciphers {{ join "," $ciphers }}
+{{- end }}
+{{- if $macs }}
+  MACs {{ join "," $macs }}
+{{- end }}
+{{- if $mldsa }}
+
+  # Signatures: ML-DSA hybrids go to the front of the defaults, which already
+  # exclude SHA-1 ssh-rsa. The wildcard matches both spellings: Homebrew's
+  # ssh-mldsa44-ed25519 and Apple's ssh-mldsa44-ed25519@openssh.com.
+  HostKeyAlgorithms ^ssh-mldsa44-ed25519*
+  PubkeyAcceptedAlgorithms ^ssh-mldsa44-ed25519*
+{{- end }}
+
+  # Host keys: accept the server's rotated or added keys, for example new
+  # ML-DSA host keys.
+  UpdateHostKeys yes
+
+  # Performance: reuse one TCP+SSH session per host, so later git and ssh
+  # calls skip the handshake.
+  ControlMaster auto
+  ControlPath ~/.ssh/cm/%C
+  ControlPersist 10m
+  Compression no
+  ConnectTimeout 10
+  ServerAliveInterval 60
+  ServerAliveCountMax 3
+
+  # Safe defaults, stated explicitly
+  ForwardAgent no
+  ForwardX11 no

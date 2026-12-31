@@ -1,27 +1,61 @@
 [user]
-  name = Tyler Witlin
-  email = twitlin@witl.xyz
-  signingKey = ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIPnKXgEGczcu8lGs+DEvRWgI4cSYHkAyTAU6/SMAHjL4 twitlin@mbp16inch2021.3520.dhcp.asu.edu
+  name = {{ .name }}
+  email = {{ .email }}
+  signingKey = {{ .signingKey }}
 [gpg]
   format = ssh
+[gpg "ssh"]
+  # Lets `git log --show-signature` and `git verify-commit` check signatures
+  allowedSignersFile = {{ .chezmoi.homeDir }}/.config/git/allowed_signers
 [format]
   signOff = true
 [core]
   autocrlf = input
   editor = nvim
   excludesfile = {{ .chezmoi.homeDir }}/.gitignore_global
+  # Performance: cache untracked-file scans{{ if eq .chezmoi.os "darwin" }} and use the built-in file watcher{{ end }}
+  untrackedCache = true
+{{- if eq .chezmoi.os "darwin" }}
+  fsmonitor = true
+{{- end }}
 [commit]
   gpgsign = true
+  verbose = true
+[tag]
+  gpgSign = true
+  forceSignAnnotated = true
 [merge]
   ff = only
+  conflictStyle = zdiff3
 [pull]
   rebase = true
+[rebase]
+  autoStash = true
+  updateRefs = true
+[rerere]
+  enabled = true
+[diff]
+  algorithm = histogram
+  colorMoved = default
 [status]
   submoduleSummary = false
-[tag]
-  forceSignAnnotated = true
 [init]
   defaultBranch = main
+[fetch]
+  prune = true
+  pruneTags = true
+  writeCommitGraph = true
+[push]
+  autoSetupRemote = true
+[branch]
+  sort = -committerdate
+[help]
+  autocorrect = prompt
+[transfer]
+  # Reject malformed or malicious objects on fetch and push
+  fsckObjects = true
+[protocol]
+  version = 2
 [filter "lfs"]
   smudge = git-lfs smudge -- %f
   process = git-lfs filter-process
@@ -29,5 +63,6 @@
   clean = git-lfs clean -- %f
 [url "ssh://git@github.com/"]
   pushInsteadOf = https://github.com/
-[push]
-  autoSetupRemote = true
+[include]
+  # Machine-local settings, not managed by chezmoi (tools write here via --file)
+  path = ~/.config/git/local

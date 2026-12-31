@@ -1,84 +1,105 @@
-{{- if eq .chezmoi.os "darwin" }}
-# Behavior
-setopt autocd
-setopt interactive_comments
+# Interactive zsh (macOS and Linux). Environment lives in ~/.config/shell/env.sh.
+[[ -r "$HOME/.config/shell/env.sh" ]] && source "$HOME/.config/shell/env.sh"
+
+ZSH_CACHE_DIR="$XDG_CACHE_HOME/zsh"
+[[ -d "$ZSH_CACHE_DIR" ]] || mkdir -p -m 700 "$ZSH_CACHE_DIR"
+
+# --- Behavior -------------------------------------------------------------------
+setopt autocd interactive_comments
 stty stop undef 2>/dev/null
+export GPG_TTY=$TTY
 
-# History
-HISTSIZE=10000000
-SAVEHIST=10000000
-HISTFILE="${XDG_CACHE_HOME:-$HOME/.cache}/zsh/history"
-setopt inc_append_history
+# --- History ----------------------------------------------------------------------
+HISTFILE="$ZSH_CACHE_DIR/history"
+HISTSIZE=200000
+SAVEHIST=200000
+setopt extended_history       # timestamps
+setopt inc_append_history     # write as you go
+setopt hist_ignore_dups hist_reduce_blanks
+setopt hist_ignore_space      # a leading space keeps secrets out of history
+setopt hist_verify            # show !! expansions before running them
 
-# Environment
-export KUBE_EDITOR=nvim
-export VISUAL=nvim
-export EDITOR=nvim
-export HOMEBREW_NO_ANALYTICS=1
-export GOPATH="{{ .chezmoi.homeDir }}/.go"
-export ANSIBLE_FORCE_COLOR=true
-export ANSIBLE_HOST_KEY_CHECKING=False
-export PY_COLORS=true
-export GPG_TTY=$(tty)
-
-{{- if stat (joinPath .chezmoi.homeDir ".config/sops/age/keys.txt") }}
-export SOPS_AGE_KEY_FILE="{{ .chezmoi.homeDir }}/.config/sops/age/keys.txt"
-{{- end }}
-
-# Path: only prepend dirs that exist (avoid polluting PATH)
-_path_prepend() {
-  [[ -d "$1" ]] && [[ ":$PATH:" != *":$1:"* ]] && PATH="$1:$PATH"
-}
-_path_prepend "{{ .chezmoi.homeDir }}/.local/bin"
-_path_prepend "{{ .chezmoi.homeDir }}/.cargo/bin"
-_path_prepend "{{ .chezmoi.homeDir }}/.krew/bin"
-_path_prepend "{{ .chezmoi.homeDir }}/.go/bin"
-_path_prepend "/usr/local/sbin"
-_path_prepend "/opt/podman/bin"
-{{- if lookPath "/opt/homebrew/bin/brew" }}
-eval $(/opt/homebrew/bin/brew shellenv)
-_path_prepend "/opt/homebrew/opt/curl/bin"
-_path_prepend "/opt/homebrew/opt/gettext/bin"
-_path_prepend "/opt/homebrew/opt/libiconv/bin"
-_path_prepend "/opt/homebrew/opt/findutils/libexec/gnubin"
-_path_prepend "/opt/homebrew/opt/coreutils/libexec/gnubin"
-_path_prepend "/opt/homebrew/opt/grep/libexec/gnubin"
-[[ -d /opt/homebrew/opt/curl/lib ]] && export LDFLAGS="-L/opt/homebrew/opt/curl/lib"
-[[ -d /opt/homebrew/opt/curl/include ]] && export CPPFLAGS="-I/opt/homebrew/opt/curl/include"
-[[ -d /opt/homebrew/opt/curl/lib/pkgconfig ]] && export PKG_CONFIG_PATH="/opt/homebrew/opt/curl/lib/pkgconfig"
-{{- end }}
-unfunction _path_prepend 2>/dev/null
-
-# Completions: cache and custom fpath
-[[ -d "{{ .chezmoi.homeDir }}/.cache/zsh" ]] || mkdir -p "{{ .chezmoi.homeDir }}/.cache/zsh"
-[[ -d "{{ .chezmoi.homeDir }}/.config/shell/completions" ]] && fpath=("{{ .chezmoi.homeDir }}/.config/shell/completions" $fpath)
+# --- Completion -------------------------------------------------------------------
+[[ -d "$HOME/.config/shell/completions" ]] && fpath=("$HOME/.config/shell/completions" $fpath)
+[[ -n "${HOMEBREW_PREFIX:-}" && -d "$HOMEBREW_PREFIX/share/zsh/site-functions" ]] && fpath=("$HOMEBREW_PREFIX/share/zsh/site-functions" $fpath)
 autoload -Uz compinit
-compinit -d "{{ .chezmoi.homeDir }}/.cache/zsh/zcompdump"
+() {
+  setopt local_options extended_glob
+  local dump="$ZSH_CACHE_DIR/zcompdump-$ZSH_VERSION"
+  # Full security audit (compaudit) once a day; otherwise the fast path
+  if [[ -n $dump(#qN.mh+24) || ! -s $dump ]]; then
+    compinit -i -d "$dump"
+    { zcompile "$dump" } &!
+  else
+    compinit -C -d "$dump"
+  fi
+}
 zstyle ':completion:*' menu select
+zstyle ':completion:*' use-cache on
+zstyle ':completion:*' cache-path "$ZSH_CACHE_DIR/compcache"
 zmodload zsh/complist
 _comp_options+=(globdots)
 
-# Hooks and tools
-[[ -n $(command -v direnv) ]] && eval "$(direnv hook zsh)"
-[[ -n $(command -v starship) ]] && eval "$(starship init zsh)"
-[[ -n $(command -v zoxide) ]] && eval "$(zoxide init zsh)"
+# --- Tool hooks (output cached; regenerated when the binary is upgraded) ---------
+_dot_cached_init() {
+  local name=$1 bin=${commands[$2]}; shift 2
+  [[ -n $bin ]] || return 0
+  local cache="$ZSH_CACHE_DIR/init-$name.zsh"
+  if [[ ! -s $cache || $bin -nt $cache ]]; then
+    "$@" >| "$cache" 2>/dev/null || { rm -f "$cache"; return 1; }
+    zcompile "$cache" 2>/dev/null
+  fi
+  source "$cache"
+}
+_dot_cached_init direnv   direnv   direnv hook zsh
+_dot_cached_init starship starship starship init zsh --print-full-init
+_dot_cached_init zoxide   zoxide   zoxide init zsh
 
-# fzf opts and keybindings (only if fzf installed)
-if command -v fzf &>/dev/null; then
-  [[ -f "{{ .chezmoi.homeDir }}/.config/shell/fzf.sh" ]] && source "{{ .chezmoi.homeDir }}/.config/shell/fzf.sh"
-  _fzf_keybindings=$(brew --prefix fzf 2>/dev/null)/shell/keybindings.zsh
-  [[ -f "$_fzf_keybindings" ]] && source "$_fzf_keybindings"
-  unset _fzf_keybindings
+# fzf: options plus key bindings (`fzf --zsh` on fzf 0.48+, else distro files)
+if (( $+commands[fzf] )); then
+  [[ -r "$HOME/.config/shell/fzf.sh" ]] && source "$HOME/.config/shell/fzf.sh"
+  if ! _dot_cached_init fzf fzf fzf --zsh; then
+    for _f in \
+      "${HOMEBREW_PREFIX:-/nonexistent}/opt/fzf/shell/key-bindings.zsh" \
+      /usr/share/fzf/key-bindings.zsh \
+      /usr/share/fzf/shell/key-bindings.zsh \
+      /usr/share/doc/fzf/examples/key-bindings.zsh; do
+      [[ -r $_f ]] && { source "$_f"; break; }
+    done
+    unset _f
+  fi
 fi
+unfunction _dot_cached_init
 
-# Helpers and aliases
-[[ -f "{{ .chezmoi.homeDir }}/.config/shell/helpers.sh" ]] && source "{{ .chezmoi.homeDir }}/.config/shell/helpers.sh"
-[ -f "{{ .chezmoi.homeDir }}/.config/shell/shortcutrc" ] && source "{{ .chezmoi.homeDir }}/.config/shell/shortcutrc"
-[ -f "{{ .chezmoi.homeDir }}/.config/shell/shortcutenvrc" ] && source "{{ .chezmoi.homeDir }}/.config/shell/shortcutenvrc"
-[ -f "{{ .chezmoi.homeDir }}/.config/shell/aliasrc" ] && source "{{ .chezmoi.homeDir }}/.config/shell/aliasrc"
-[ -f "{{ .chezmoi.homeDir }}/.config/shell/zshnameddirrc" ] && source "{{ .chezmoi.homeDir }}/.config/shell/zshnameddirrc"
+# nvm, lazy-loaded: sourcing nvm.sh up front adds about 300ms to every shell.
+# The first call to nvm/node/npm/npx loads it.
+export NVM_DIR="$HOME/.nvm"
+for _f in "${HOMEBREW_PREFIX:-/nonexistent}/opt/nvm/nvm.sh" "$NVM_DIR/nvm.sh"; do
+  [[ -s $_f ]] || continue
+  typeset -g _DOT_NVM_SH=$_f
+  _dot_nvm_load() {
+    unfunction nvm node npm npx _dot_nvm_load 2>/dev/null
+    source "$_DOT_NVM_SH"
+    unset _DOT_NVM_SH
+  }
+  nvm() { _dot_nvm_load && nvm "$@"; }
+  # Wrap node only when nvm has a default version, so it never shadows mise or brew node
+  if [[ -e "$NVM_DIR/alias/default" ]]; then
+    node() { _dot_nvm_load && node "$@"; }
+    npm()  { _dot_nvm_load && npm "$@"; }
+    npx()  { _dot_nvm_load && npx "$@"; }
+  fi
+  break
+done
+unset _f
 
-# vi mode
+# --- Aliases and helpers -------------------------------------------------------------
+for _f in helpers.sh shortcutrc shortcutenvrc aliasrc zshnameddirrc; do
+  [[ -r "$HOME/.config/shell/$_f" ]] && source "$HOME/.config/shell/$_f"
+done
+unset _f
+
+# --- vi mode -------------------------------------------------------------------------
 bindkey -v
 export KEYTIMEOUT=1
 bindkey -M menuselect 'h' vi-backward-char
@@ -87,103 +108,59 @@ bindkey -M menuselect 'l' vi-forward-char
 bindkey -M menuselect 'j' vi-down-line-or-history
 bindkey -v '^?' backward-delete-char
 
-# Cursor shape: block in cmd mode, beam in insert
+# Cursor shape: block in command mode, beam in insert mode
 zle-keymap-select() {
   case $KEYMAP in
-    vicmd) echo -ne '\e[1 q' ;;
-    viins|main) echo -ne '\e[5 q' ;;
+    vicmd) printf '\e[1 q' ;;
+    viins|main) printf '\e[5 q' ;;
   esac
 }
 zle -N zle-keymap-select
-zle-line-init() { zle -K viins; echo -ne '\e[5 q'; }
+zle-line-init() { zle -K viins; printf '\e[5 q'; }
 zle -N zle-line-init
-echo -ne '\e[5 q'
-preexec() { echo -ne '\e[5 q'; }
+autoload -Uz add-zsh-hook
+_dot_beam_cursor() { printf '\e[5 q'; }
+add-zsh-hook preexec _dot_beam_cursor
 
-# lf: switch dirs and cd on quit (ctrl-o)
+# lf: cd to lf's last directory on quit (ctrl-o)
 lfcd() {
-  tmp="$(mktemp -uq)"
-  trap 'rm -f $tmp >/dev/null 2>&1; trap - HUP INT QUIT TERM PWR EXIT' HUP INT QUIT TERM PWR EXIT
+  local tmp dir
+  tmp="$(mktemp)" || return
   lf -last-dir-path="$tmp" "$@"
-  [[ -f "$tmp" ]] && { dir="$(cat "$tmp")"; [[ -d "$dir" && "$dir" != "$(pwd)" ]] && cd "$dir"; }
+  dir="$(<"$tmp")"
+  rm -f "$tmp"
+  [[ -d "$dir" && "$dir" != "$PWD" ]] && cd "$dir"
 }
 bindkey -s '^o' '^ulfcd\n'
 bindkey -s '^a' '^ubc -lq\n'
 bindkey -s '^f' '^ucd "$(dirname "$(fzf)")"\n'
 bindkey '^[[P' delete-char
 
-# Edit line in editor (ctrl-e)
-autoload edit-command-line
+# Edit the command line in $EDITOR (ctrl-e)
+autoload -Uz edit-command-line
 zle -N edit-command-line
 bindkey '^e' edit-command-line
 bindkey -M vicmd '^[[P' vi-delete-char
 bindkey -M vicmd '^e' edit-command-line
 bindkey -M visual '^[[P' vi-delete
 
-# cat -> bat when available
-cat() {
-    if [[ $# -gt 0 ]]; then
-        if command -v bat &>/dev/null; then
-            bat --theme Dracula --paging=never --style plain "$@"
-        else
-            command cat "$@"
-        fi
-    fi
-}
-
-# watch with viddy or watch
-watch() {
-    if [[ $# -gt 0 ]]; then
-        if command -v viddy &>/dev/null; then
-            viddy -d -n 2 --shell zsh "$@"
-        else
-            command watch -x zsh -c "$*"
-        fi
-    fi
-}
-
-# chezmoi shorthand (do not run from dotfiles repo)
-cm() {
-    if [[ "$(pwd)" == "{{ .chezmoi.sourceDir }}" ]]; then
-        printf "Do not run chezmoi within the dotfiles repo you doofus"
-        return 1
-    fi
-    chezmoi "$@"
-}
-
-# terraform shorthand
-tf() { terraform "$@"; }
-
-# Greeting
+# --- Greeting ------------------------------------------------------------------------
 GREETINGS=(
-    "River!"
-    "Carl's Jr."
-    "Satan"
-    "Elmo"
-    "Count Dookie"
-    "SquareSpace"
-    "that one guy with the hockey hair"
-    "he who cannot be named"
-    "the letters F U"
-    "the ones who bought you into this world"
-    "Rick Astley"
-    "The Bee Movie"
-    "NordVPN"
-    "Depends"
-    "Devin's left shoe"
-    "GeoCities"
+  "River!" "Carl's Jr." "Satan" "Elmo" "Count Dookie" "SquareSpace"
+  "that one guy with the hockey hair" "he who cannot be named" "the letters F U"
+  "the ones who bought you into this world" "Rick Astley" "The Bee Movie"
+  "NordVPN" "Depends" "Devin's left shoe" "GeoCities"
 )
-if [[ -o interactive ]]; then
-    n=$(( RANDOM % ${#GREETINGS[@]} + 1 ))
-    printf '\033[38;5;214mThis terminal session brought to you in part by %s\n\033[0m' "${GREETINGS[$n]}"
-fi
+print -P "%F{214}This terminal session brought to you in part by ${GREETINGS[RANDOM % $#GREETINGS + 1]}%f"
+unset GREETINGS
 
-# Syntax highlighting (load last)
-if [[ -f "/opt/homebrew/opt/zsh-fast-syntax-highlighting/share/zsh-fast-syntax-highlighting/fast-syntax-highlighting.plugin.zsh" ]]; then
-  source "/opt/homebrew/opt/zsh-fast-syntax-highlighting/share/zsh-fast-syntax-highlighting/fast-syntax-highlighting.plugin.zsh"
-elif [[ -f "/usr/local/opt/zsh-fast-syntax-highlighting/share/zsh-fast-syntax-highlighting/fast-syntax-highlighting.plugin.zsh" ]]; then
-  source "/usr/local/opt/zsh-fast-syntax-highlighting/share/zsh-fast-syntax-highlighting/fast-syntax-highlighting.plugin.zsh"
-elif [[ -f "/usr/share/zsh/plugins/fast-syntax-highlighting/fast-syntax-highlighting.plugin.zsh" ]]; then
-  source "/usr/share/zsh/plugins/fast-syntax-highlighting/fast-syntax-highlighting.plugin.zsh"
-fi
-{{- end }}
+# --- Syntax highlighting (must load last) ---------------------------------------------
+for _f in \
+  "${HOMEBREW_PREFIX:-/nonexistent}/share/zsh-fast-syntax-highlighting/fast-syntax-highlighting.plugin.zsh" \
+  /usr/share/zsh/plugins/fast-syntax-highlighting/fast-syntax-highlighting.plugin.zsh \
+  "${HOMEBREW_PREFIX:-/nonexistent}/share/zsh-syntax-highlighting/zsh-syntax-highlighting.zsh" \
+  /usr/share/zsh/plugins/zsh-syntax-highlighting/zsh-syntax-highlighting.zsh \
+  /usr/share/zsh-syntax-highlighting/zsh-syntax-highlighting.zsh; do
+  [[ -r $_f ]] && { source "$_f"; break; }
+done
+unset _f

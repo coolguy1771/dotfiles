@@ -1,0 +1,16 @@
+# gpg-agent: passphrase caching and the passphrase prompt program.
+{{- $pinentry := "" }}
+{{- if eq .chezmoi.os "darwin" }}
+{{-   $pinentry = lookPath "pinentry-mac" }}
+{{- else }}
+{{-   range list "pinentry" "pinentry-gnome3" "pinentry-qt" "pinentry-curses" }}
+{{-     if not $pinentry }}{{ $pinentry = lookPath . }}{{ end }}
+{{-   end }}
+{{- end }}
+{{- if $pinentry }}
+pinentry-program {{ $pinentry }}
+{{- end }}
+
+# Forget a cached passphrase after 10 minutes idle and 2 hours at most
+default-cache-ttl 600
+max-cache-ttl 7200

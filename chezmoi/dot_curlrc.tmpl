@@ -1,0 +1,43 @@
+# ~/.curlrc: defaults for every curl run, interactive or scripted. Pass -q
+# (--disable) as the first argument to skip this file, as Homebrew does.
+#
+# curl treats any unknown option here as a fatal error, so every option must
+# work in the oldest curl on the machine: Apple's /usr/bin/curl, or the distro
+# curl on Linux. Newer options are added only when every curl found supports them.
+{{- /* Features that every curl on this machine supports */ -}}
+{{- $curls := list }}
+{{- with lookPath "curl" }}{{ $curls = append $curls . }}{{ end }}
+{{- if and (stat "/usr/bin/curl") (not (has "/usr/bin/curl" $curls)) }}{{ $curls = append $curls "/usr/bin/curl" }}{{ end }}
+{{- $hsts := gt (len $curls) 0 }}
+{{- $altsvc := gt (len $curls) 0 }}
+{{- range $curls }}
+{{-   $v := output . "-V" }}
+{{-   if not (regexMatch "Features:.* HSTS" $v) }}{{ $hsts = false }}{{ end }}
+{{-   if not (regexMatch "Features:.* alt-svc" $v) }}{{ $altsvc = false }}{{ end }}
+{{- end }}
+
+# --- Security ------------------------------------------------------------------
+# TLS 1.2 at minimum. OpenSSL 3.5+ already prefers hybrid post-quantum
+# X25519MLKEM768 key exchange for TLS 1.3 by default.
+tlsv1.2
+# A URL with no scheme means https://, not http://
+proto-default = https
+# Never let a redirect downgrade to plain HTTP or another protocol
+proto-redir = =https
+{{- if $hsts }}
+# Remember HSTS sites and upgrade later http:// requests to them
+hsts = "{{ .chezmoi.homeDir }}/.local/state/curl/hsts"
+{{- end }}
+
+# --- Performance and reliability -------------------------------------------------
+connect-timeout = 15
+retry = 3
+retry-max-time = 60
+retry-connrefused
+{{- if $altsvc }}
+# Cache Alt-Svc headers, so later requests can use HTTP/3 where curl supports it
+alt-svc = "{{ .chezmoi.homeDir }}/.local/state/curl/alt-svc"
+{{- end }}
+
+# Set Referer automatically when following redirects
+referer = ";auto"

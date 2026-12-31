@@ -3,20 +3,36 @@ set -g prefix C-a
 unbind C-b
 bind C-a send-prefix
 
+# Responsiveness: no Escape delay (vim), generous scrollback, focus events
+set -sg escape-time 10
+set -g history-limit 50000
+set -g focus-events on
+set -g display-time 2000
+
+# Colors: true color in modern terminals
+set -g default-terminal "tmux-256color"
+set -as terminal-features ",*:RGB"
+
 # Start windows at 1
 set -g base-index 1
 setw -g pane-base-index 1
+set -g renumber-windows on
 
 # Reload config
-bind r source-file '~/.tmux.conf' \; display "Reloaded"
+bind r source-file ~/.tmux.conf \; display "Reloaded"
 
 # Mouse
 set -g mouse on
 
-# Vi keys
+# Vi keys. Copies go to the system clipboard through OSC 52, which also works over SSH.
 setw -g mode-keys vi
+set -s set-clipboard on
 bind -T copy-mode-vi v send -X begin-selection
+{{- if eq .chezmoi.os "darwin" }}
 bind -T copy-mode-vi y send -X copy-pipe-and-cancel "pbcopy"
+{{- else }}
+bind -T copy-mode-vi y send -X copy-selection-and-cancel
+{{- end }}
 
 # Status
 set -g status-position bottom

@@ -1,22 +1,25 @@
 #!/usr/bin/env bash
-# Install NvChad to ~/.config/nvim if neovim is installed and nvim config is missing
-set -e
-NVIM_CONFIG="${HOME}/.config/nvim"
-NVCHAD_REPO="https://github.com/NvChad/NvChad.git"
+# Install the NvChad starter config to ~/.config/nvim when neovim is installed
+# and no NvChad config is present. An existing config is backed up, never deleted.
+set -euo pipefail
+NVIM_CONFIG="${XDG_CONFIG_HOME:-$HOME/.config}/nvim"
+NVCHAD_STARTER="https://github.com/NvChad/starter.git"
 
-if ! command -v nvim &>/dev/null; then
+command -v nvim >/dev/null 2>&1 || exit 0
+command -v git  >/dev/null 2>&1 || exit 0
+
+# Already a NvChad starter-based config
+if [[ -f "$NVIM_CONFIG/init.lua" ]] && grep -q "NvChad/NvChad" "$NVIM_CONFIG/init.lua" 2>/dev/null; then
   exit 0
 fi
-if [[ -d "$NVIM_CONFIG" && -f "$NVIM_CONFIG/init.lua" ]]; then
-  if grep -q "NvChad" "$NVIM_CONFIG/init.lua" 2>/dev/null; then
-    exit 0
-  fi
-fi
-if [[ -d "$NVIM_CONFIG" ]]; then
+
+if [[ -e "$NVIM_CONFIG" ]]; then
   backup="${NVIM_CONFIG}.bak.$(date +%Y%m%d%H%M%S)"
   echo "Backing up existing nvim config to $backup"
   mv "$NVIM_CONFIG" "$backup"
 fi
 mkdir -p "$(dirname "$NVIM_CONFIG")"
-git clone "$NVCHAD_REPO" "$NVIM_CONFIG" --depth 1
+git clone --depth 1 "$NVCHAD_STARTER" "$NVIM_CONFIG"
+# The starter is a template to own, not a repo to track
+rm -rf "$NVIM_CONFIG/.git"
 echo "NvChad installed. Run nvim to finish setup."

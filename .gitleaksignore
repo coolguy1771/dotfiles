@@ -1,0 +1,5 @@
+# Reviewed false positives (gitleaks fingerprints)
+# Example secret in a code-review doc
+10df8fc9eb752cd0edd03dcd7ac83eb7ec6645fc:chezmoi/private_dot_cursor/skills/code-reviewer/references/common_antipatterns.md:generic-api-key:363
+# 2022 gitconfig: public GPG key ID, not a secret
+f0c592800e1155ae3309d93a98522f1169b9df5f:dot_gitconfig.tmpl:generic-api-key:13
