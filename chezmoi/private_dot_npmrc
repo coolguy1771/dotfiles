@@ -1,0 +1,16 @@
+# ~/.npmrc: managed by chezmoi. `npm login` writes tokens here, so chezmoi will
+# flag this file as changed afterwards; keep tokens in a project .npmrc instead.
+
+# npm 11 blocks dependency install scripts unless they're approved. This list
+# covers global installs and npx, which have no package.json to hold approvals.
+allow-scripts=workerd
+
+# Install only versions published at least a day ago. Most malicious releases
+# are caught and pulled from the registry within hours.
+min-release-age=1
+
+audit=true
+
+# Fewer network calls and less noise
+fund=false
+update-notifier=false

@@ -1,0 +1,26 @@
+# wget config, used through WGETRC (set in ~/.config/shell/env.sh).
+# wget treats any unknown command here as a fatal error. Everything below works
+# in wget 1.17 and later.
+
+# --- Security ------------------------------------------------------------------
+# TLS 1.2 at minimum, and always verify certificates
+secure_protocol = TLSv1_2
+check_certificate = on
+# Remember HSTS sites and upgrade later http:// requests to them
+hsts = on
+hsts_file = {{ .chezmoi.homeDir }}/.local/state/wget/hsts
+# Recursive downloads follow only https:// links
+https_only = on
+# Never let the server choose the local file name
+content_disposition = off
+trust_server_names = off
+max_redirect = 10
+
+# --- Performance and reliability -------------------------------------------------
+# Defaults are 20 tries and a 900-second read timeout, which hang on dead hosts
+tries = 3
+retry_connrefused = on
+waitretry = 5
+dns_timeout = 10
+connect_timeout = 15
+read_timeout = 60

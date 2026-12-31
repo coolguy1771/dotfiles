@@ -1,9 +1,13 @@
-{{- $personal := false -}}{{/* true if this is a personal machine */}}
-{{- $personal = promptBool "personal" -}}
-{{- $workSigningKey := "" -}}
+{{- /* Asked once per machine on `chezmoi init`; answers are remembered */ -}}
+{{- $personal := promptBoolOnce . "personal" "Is this a personal machine" -}}
+{{- $defaultEmail := ternary "twitlin@witl.xyz" "twitlin@cisco.com" $personal -}}
+{{- $defaultKey := "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIPnKXgEGczcu8lGs+DEvRWgI4cSYHkAyTAU6/SMAHjL4" -}}
 {{- if not $personal -}}
-{{- $workSigningKey = promptString "work SSH signing key (ssh-ed25519 ...)" -}}
+{{- /* Work machines set up before this change stored their key as workSigningKey */ -}}
+{{-   $defaultKey = dig "data" "workSigningKey" "" . | default (dig "workSigningKey" "" .) -}}
 {{- end -}}
+{{- $email := promptStringOnce . "email" "Git email" $defaultEmail -}}
+{{- $signingKey := promptStringOnce . "signingKey" "Git SSH signing public key" $defaultKey -}}
 
 format: yaml
 
@@ -17,5 +21,6 @@ status:
 
 data:
   name: "Tyler Witlin"
-  personal: {{ $personal | quote }}
-  workSigningKey: {{ $workSigningKey | quote }}
+  personal: {{ $personal }}
+  email: {{ $email | quote }}
+  signingKey: {{ $signingKey | quote }}

@@ -1,98 +1,44 @@
-{{- if eq .chezmoi.os "linux" }}
-# Environment
-export KUBE_EDITOR=nvim
-export VISUAL=nvim
-export EDITOR=nvim
-export GOPATH="{{ .chezmoi.homeDir }}/.go"
-export ANSIBLE_FORCE_COLOR=true
-export ANSIBLE_HOST_KEY_CHECKING=False
-export PY_COLORS=true
-export GPG_TTY=$(tty)
+# Interactive bash (macOS and Linux). Environment lives in ~/.config/shell/env.sh.
+case $- in *i*) ;; *) return ;; esac
+[ -r "$HOME/.config/shell/env.sh" ] && . "$HOME/.config/shell/env.sh"
 
-{{- if stat (joinPath .chezmoi.homeDir ".config/sops/age/keys.txt") }}
-export SOPS_AGE_KEY_FILE="{{ .chezmoi.homeDir }}/.config/sops/age/keys.txt"
-{{- end }}
+GPG_TTY=$(tty); export GPG_TTY
 
-# Path: only prepend dirs that exist
-_path_prepend() { [[ -d "$1" ]] && [[ ":$PATH:" != *":$1:"* ]] && PATH="$1:$PATH"; }
-_path_prepend "{{ .chezmoi.homeDir }}/.local/bin"
-_path_prepend "{{ .chezmoi.homeDir }}/.cargo/bin"
-_path_prepend "{{ .chezmoi.homeDir }}/.krew/bin"
-_path_prepend "{{ .chezmoi.homeDir }}/.go/bin"
-unset -f _path_prepend 2>/dev/null
+# --- History -------------------------------------------------------------------------
+HISTSIZE=200000
+HISTFILESIZE=200000
+HISTCONTROL=ignoreboth:erasedups   # a leading space keeps secrets out of history
+HISTTIMEFORMAT='%F %T '
+shopt -s histappend checkwinsize
 
-# Hooks and tools
-[[ -n $(command -v direnv) ]] && eval "$(direnv hook bash)"
-[[ -n $(command -v starship) ]] && eval "$(starship init bash)"
-[[ -n $(command -v zoxide) ]] && eval "$(zoxide init bash)"
+# --- Tool hooks ----------------------------------------------------------------------
+command -v direnv   >/dev/null && eval "$(direnv hook bash)"
+command -v starship >/dev/null && eval "$(starship init bash)"
+command -v zoxide   >/dev/null && eval "$(zoxide init bash)"
 
-# fzf opts (keybindings: brew path or /usr/share/doc/fzf/examples on Linux)
-if command -v fzf &>/dev/null; then
-  [[ -f "{{ .chezmoi.homeDir }}/.config/shell/fzf.sh" ]] && source "{{ .chezmoi.homeDir }}/.config/shell/fzf.sh"
-  for _f in "$(brew --prefix fzf 2>/dev/null)/shell/keybindings.bash" /usr/share/doc/fzf/examples/key-bindings.bash; do
-    [[ -n "$_f" && -f "$_f" ]] && source "$_f" && break
-  done
-  unset _f 2>/dev/null
+if command -v fzf >/dev/null; then
+  [ -r "$HOME/.config/shell/fzf.sh" ] && . "$HOME/.config/shell/fzf.sh"
+  if ! eval "$(fzf --bash 2>/dev/null)" 2>/dev/null || ! declare -F __fzf_history__ >/dev/null; then
+    for _f in \
+      "${HOMEBREW_PREFIX:-/nonexistent}/opt/fzf/shell/key-bindings.bash" \
+      /usr/share/fzf/key-bindings.bash \
+      /usr/share/fzf/shell/key-bindings.bash \
+      /usr/share/doc/fzf/examples/key-bindings.bash; do
+      [ -r "$_f" ] && { . "$_f"; break; }
+    done
+    unset _f
+  fi
 fi
 
-# Helpers and aliases
-[[ -f "{{ .chezmoi.homeDir }}/.config/shell/helpers.sh" ]] && source "{{ .chezmoi.homeDir }}/.config/shell/helpers.sh"
+# --- Aliases and helpers ---------------------------------------------------------------
+[ -r "$HOME/.config/shell/helpers.sh" ] && . "$HOME/.config/shell/helpers.sh"
 
-# cat -> bat when available
-cat() {
-    if [[ $# -gt 0 ]]; then
-        if command -v bat &>/dev/null; then
-            bat --theme Dracula --paging=never --style plain "$@"
-        else
-            command cat "$@"
-        fi
-    fi
-}
-
-# watch with viddy or watch
-watch() {
-    if [[ $# -gt 0 ]]; then
-        if command -v viddy &>/dev/null; then
-            viddy -d -n 2 --shell bash "$@"
-        else
-            command watch -x bash -c "$*"
-        fi
-    fi
-}
-
-# chezmoi shorthand (do not run from dotfiles repo)
-cm() {
-    if [[ "$(pwd)" == "{{ .chezmoi.sourceDir }}" ]]; then
-        printf "Do not run chezmoi within the dotfiles repo you doofus"
-        return 1
-    fi
-    chezmoi "$@"
-}
-
-# terraform shorthand
-tf() { terraform "$@"; }
-
-# Greeting
+# --- Greeting --------------------------------------------------------------------------
 GREETINGS=(
-    "River!"
-    "Carl's Jr."
-    "Satan"
-    "Elmo"
-    "Count Dookie"
-    "SquareSpace"
-    "that one guy with the hockey hair"
-    "he who cannot be named"
-    "the letters F U"
-    "the ones who bought you into this world"
-    "Rick Astley"
-    "The Bee Movie"
-    "NordVPN"
-    "Depends"
-    "Devin's left shoe"
-    "GeoCities"
+  "River!" "Carl's Jr." "Satan" "Elmo" "Count Dookie" "SquareSpace"
+  "that one guy with the hockey hair" "he who cannot be named" "the letters F U"
+  "the ones who bought you into this world" "Rick Astley" "The Bee Movie"
+  "NordVPN" "Depends" "Devin's left shoe" "GeoCities"
 )
-if [[ $- == *i* ]]; then
-    idx=$((RANDOM % ${#GREETINGS[@]}))
-    printf '\033[38;5;214mThis terminal session brought to you in part by %s\n\033[0m' "${GREETINGS[$idx]}"
-fi
-{{- end }}
+printf '\033[38;5;214mThis terminal session brought to you in part by %s\n\033[0m' "${GREETINGS[RANDOM % ${#GREETINGS[@]}]}"
+unset GREETINGS

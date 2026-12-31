@@ -1,90 +1,121 @@
-# Shared aliases and functions for bash and zsh
+# Shared aliases and functions for bash and zsh, on macOS and Linux.
+# Sourced by ~/.zshrc and ~/.bashrc. Avoid $(...) at load time: it forks on every shell.
+
+_has() { command -v "$1" >/dev/null 2>&1; }
+
+# Debian and Ubuntu ship bat and fd under other names
+_has bat || { _has batcat && alias bat=batcat; }
+_has fd  || { _has fdfind && alias fd=fdfind; }
 
 # Prefer neovim for vim when present
-[ -x "$(command -v nvim)" ] && alias vim="nvim" vimdiff="nvim -d"
+_has nvim && alias vim="nvim" vimdiff="nvim -d"
 
 # mbsync config when set
-[ -n "${MBSYNCRC:-}" ] && [ -f "$MBSYNCRC" ] && alias mbsync='mbsync -c $MBSYNCRC'
+[ -n "${MBSYNCRC:-}" ] && [ -f "$MBSYNCRC" ] && alias mbsync='mbsync -c "$MBSYNCRC"'
 
 # Edit a script from ~/.local/bin with fzf
 se() {
-  [ ! -d "$HOME/.local/bin" ] && return 1
-  choice="$(find "$HOME/.local/bin" -mindepth 1 -maxdepth 1 2>/dev/null | while IFS= read -r p; do basename "$p"; done | fzf)"
+  [ -d "$HOME/.local/bin" ] || return 1
+  choice="$(find "$HOME/.local/bin" -mindepth 1 -maxdepth 1 -exec basename {} \; 2>/dev/null | fzf)"
   [ -n "$choice" ] && [ -f "$HOME/.local/bin/$choice" ] && ${EDITOR:-vim} "$HOME/.local/bin/$choice"
 }
 
-# Verbosity and safe defaults
+# Verbose output and confirmation prompts
 alias \
   cp="cp -iv" \
   mv="mv -iv" \
-  rm="rm -vi" \
+  rm="rm -vI" \
   bc="bc -ql" \
   rsync="rsync -vrPlu" \
   mkd="mkdir -pv" \
   ffmpeg="ffmpeg -hide_banner"
 
-# Colorize (GNU coreutils; only on Linux to avoid breaking macOS)
-if [ "$(uname)" = "Linux" ]; then
-  alias \
-    ls="ls -hN --color=auto --group-directories-first" \
-    grep="grep --color=auto" \
-    diff="diff --color=auto" \
-    ccat="highlight --out-format=ansi" \
-    ip="ip -color=auto" \
-    rm="rm -vI"
+# Color flags for GNU tools: Linux, or macOS with Homebrew's gnubin dirs on PATH
+case "${OSTYPE:-}" in
+  linux*) _gnu=1; alias ip="ip -color=auto" diff="diff --color=auto" ;;
+  *) [ -x "${HOMEBREW_PREFIX:-/nonexistent}/opt/coreutils/libexec/gnubin/ls" ] && _gnu=1 ;;
+esac
+if [ -n "${_gnu:-}" ]; then
+  alias ls="ls -hN --color=auto --group-directories-first" grep="grep --color=auto"
+fi
+unset _gnu
+_has highlight && alias ccat="highlight --out-format=ansi"
+if _has lsd; then
+  alias ls='lsd' la='lsd -A' ll='lsd -lA --git --date=relative' lt='lsd --tree --depth=2'
+else
+  alias ll='ls -la'
 fi
 
 alias gs='git status'
 alias gp='git push'
 alias gl='git pull'
-
 gc() { git commit -m "$*"; }
 
-mkcd() { mkdir -p "$1" && cd "$1"; }
+mkcd() { mkdir -p -- "$1" && cd -- "$1"; }
 
 extract() {
-    if [ -f "$1" ]; then
-        case "$1" in
-            *.tar.gz|*.tgz) tar xvzf "$1" ;;
-            *.tar.bz2|*.tbz2) tar xvjf "$1" ;;
-            *.tar.xz|*.txz) tar xvJf "$1" ;;
-            *.tar) tar xvf "$1" ;;
-            *.zip) unzip "$1" ;;
-            *.rar) unrar x "$1" ;;
-            *.7z) 7z x "$1" ;;
-            *) echo "Unsupported file format" ;;
-        esac
-    else
-        echo "File not found: $1"
-    fi
+  if [ -f "$1" ]; then
+    case "$1" in
+      *.tar.gz|*.tgz) tar xvzf "$1" ;;
+      *.tar.bz2|*.tbz2) tar xvjf "$1" ;;
+      *.tar.xz|*.txz) tar xvJf "$1" ;;
+      *.tar.zst|*.tzst) tar --zstd -xvf "$1" ;;
+      *.tar) tar xvf "$1" ;;
+      *.zip) unzip "$1" ;;
+      *.rar) unrar x "$1" ;;
+      *.7z) 7z x "$1" ;;
+      *) echo "Unsupported file format" ;;
+    esac
+  else
+    echo "File not found: $1"
+  fi
+}
+
+# cat -> bat when available. bat acts like plain cat when piped or with no file
+# arguments, so pipelines keep working.
+cat() {
+  if _has bat; then bat --paging=never --style=plain "$@"
+  elif _has batcat; then batcat --paging=never --style=plain "$@"
+  else command cat "$@"
+  fi
+}
+
+# watch -> viddy when available
+watch() {
+  [ $# -gt 0 ] || { command watch; return; }
+  if _has viddy; then
+    viddy -d -n 2 --shell "${ZSH_NAME:-bash}" "$@"
+  else
+    command watch -x "${ZSH_NAME:-bash}" -c "$*"
+  fi
 }
 
 # kubectl shorthand: use kubecolor if available
 k() {
-    if command -v kubecolor &>/dev/null; then
-        kubecolor "$@"
-    else
-        kubectl "$@"
-    fi
+  if _has kubecolor; then kubecolor "$@"; else kubectl "$@"; fi
 }
 
-# ls: use lsd if available
-if command -v lsd &>/dev/null; then
-    alias ls='lsd'
-fi
+# chezmoi shorthand that refuses to run inside the source repo
+cm() {
+  local src
+  src="$(command chezmoi source-path 2>/dev/null)" || src="${XDG_DATA_HOME:-$HOME/.local/share}/chezmoi"
+  case "$PWD/" in
+    "$src/"*)
+      printf 'Do not run chezmoi within the dotfiles repo you doofus\n' >&2
+      return 1 ;;
+  esac
+  chezmoi "$@"
+}
 
-# cat: use bat if available (set in rc files as function to pass args)
+tf() { terraform "$@"; }
 
-# thefuck alias
-if command -v thefuck &>/dev/null; then
-    alias f='fuck'
-fi
+_has thefuck && alias f='fuck'
 
-# mkpass: generate random alphanumeric password; length defaults to 24 chars
+# mkpass [length]: random password from letters, digits and symbols (default 24)
 mkpass() {
-    local len="${1:-24}"
-    LC_ALL=C tr -dc 'A-Za-z0-9!@#$%^&*' </dev/urandom | head -c "$len"
-    echo
+  local len="${1:-24}"
+  LC_ALL=C tr -dc 'A-Za-z0-9!@#$%^&*' </dev/urandom | head -c "$len"
+  echo
 }
 
 # commit: conventional commits
@@ -93,33 +124,31 @@ mkpass() {
 # commit chore^ update README => chore: update README
 # commit fix!^ rename README => fix!: rename README
 commit() {
-    local commit_message
-    if [ $# -gt 0 ]; then
-        local commit_type="$1"
+  local commit_message
+  if [ $# -gt 0 ]; then
+    local commit_type="$1"
+    shift
+    case "$commit_type" in
+      *'!^')
+        commit_message="${commit_type%!^}!: $*" ;;
+      *'^')
+        commit_message="${commit_type%^}: $*" ;;
+      *)
+        local commit_scope="$1" breaking=""
         shift
-        if case "$commit_type" in *!^) true;; *) false;; esac; then
-            commit_type="${commit_type%!^}"
-            commit_message="$commit_type!: $*"
-        elif case "$commit_type" in *^) true;; *) false;; esac; then
-            commit_type="${commit_type%^}"
-            commit_message="$commit_type: $*"
-        else
-            local commit_scope="$1"
-            shift
-            local breaking=""
-            case "$commit_type" in *!) breaking="!"; commit_type="${commit_type%!}"; esac
-            commit_message="$commit_type($commit_scope)$breaking: $*"
-        fi
-        git commit -s -m "$commit_message"
-    else
-        commit_message="chore: wip"
-        git commit -s -m "$commit_message"
-    fi
-    if command -v lolcat &>/dev/null; then
-        printf '\nCommit message ~ "%s"\n' "$commit_message" | lolcat
-    else
-        printf '\nCommit message ~ "%s"\n' "$commit_message"
-    fi
+        case "$commit_type" in *!) breaking="!"; commit_type="${commit_type%!}" ;; esac
+        commit_message="$commit_type($commit_scope)$breaking: $*" ;;
+    esac
+    git commit -s -m "$commit_message"
+  else
+    commit_message="chore: wip"
+    git commit -s -m "$commit_message"
+  fi
+  if _has lolcat; then
+    printf '\nCommit message ~ "%s"\n' "$commit_message" | lolcat
+  else
+    printf '\nCommit message ~ "%s"\n' "$commit_message"
+  fi
 }
 
 # Modern replacements for common tools (only if installed)
@@ -142,13 +171,6 @@ fi
 
 # Trippy needs sudo by default; alias it convenience
 command -v trip &>/dev/null && alias traceroute='sudo trip'
-
-# lsd shortcuts (if lsd is in use)
-if command -v lsd &>/dev/null; then
-    alias la='lsd -A'
-    alias ll='lsd -lA --git --date=relative'
-    alias lt='lsd --tree --depth=2'
-fi
 
 # Single-letter shortcuts
 alias g='git'
@@ -177,9 +199,9 @@ alias reload='exec $SHELL -l'
 # Go up N directories: `up 3` == `cd ../../..`
 up() {
     local count="${1:-1}"
-    local path=""
-    for ((i=0; i<count; i++)); do path="../$path"; done
-    cd "$path" || return 1
+    local dir="" i
+    for ((i=0; i<count; i++)); do dir="../$dir"; done
+    cd "$dir" || return 1
 }
 
 # Find process listening on a port: `port 8080`

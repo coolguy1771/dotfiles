@@ -1,8 +1,7 @@
+# Syntax highlighting for nano (included by ~/.nanorc)
 [".nano"]
     type = "git-repo"
     url = "https://github.com/scopatz/nanorc.git"
     refreshPeriod = "168h"
-[".nvim"]
-    type = "git-repo"
-    url = "https://github.com/NvChad/NvChad.git"
-    refreshPeriod = "168h"
+    clone.args = ["--depth", "1"]
+    pull.args = ["--ff-only"]

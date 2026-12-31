@@ -1,48 +1,114 @@
+# ~/.ssh/config: managed by chezmoi (private_dot_ssh/private_config.tmpl)
+#
+# ssh uses the first value it finds for each option, so host-specific blocks
+# must come before the `Host *` defaults at the bottom.
+#
+# Crypto follows CNSA 2.0 as far as this OpenSSH allows: hybrid post-quantum
+# ML-KEM key exchange, an ML-DSA hybrid identity, AES-256 and SHA-2 512. Classical
+# fallbacks stay at the end of each list so older servers still connect.
+# Each list is filtered at `chezmoi apply` time to what the local `ssh -Q`
+# reports, because an unknown algorithm name is a fatal config error on older
+# OpenSSH (for example Debian 12 and Ubuntu 22.04). Re-run `chezmoi apply`
+# after upgrading OpenSSH to pick up new algorithms.
+{{- $ssh := lookPath "ssh" }}
+{{- $q := dict "kex" "" "cipher" "" "mac" "" "key" "" }}
+{{- if $ssh }}
+{{-   range $k, $_ := $q }}{{ $_ := set $q $k (output $ssh "-Q" $k) }}{{ end }}
+{{- end }}
+{{- $kex := list }}
+{{- range list "mlkem768x25519-sha256" "mlkem768nistp256-sha256" "sntrup761x25519-sha512" "sntrup761x25519-sha512@openssh.com" "curve25519-sha256" "curve25519-sha256@libssh.org" "ecdh-sha2-nistp384" "diffie-hellman-group16-sha512" }}
+{{-   if has . (splitList "\n" $q.kex) }}{{ $kex = append $kex . }}{{ end }}
+{{- end }}
+{{- $ciphers := list }}
+{{- range list "aes256-gcm@openssh.com" "chacha20-poly1305@openssh.com" "aes256-ctr" }}
+{{-   if has . (splitList "\n" $q.cipher) }}{{ $ciphers = append $ciphers . }}{{ end }}
+{{- end }}
+{{- $macs := list }}
+{{- range list "hmac-sha2-512-etm@openssh.com" "hmac-sha2-256-etm@openssh.com" "hmac-sha2-512" }}
+{{-   if has . (splitList "\n" $q.mac) }}{{ $macs = append $macs . }}{{ end }}
+{{- end }}
+{{- $mldsa := contains "mldsa" $q.key }}
+
+IgnoreUnknown UseKeychain
+
+Include ~/.colima/ssh_config
+
 LogLevel ERROR
 
-Host *
-  AddKeysToAgent yes
-{{- if ne .personal "true" }}
-  IdentityFile ~/.ssh/ghemu
-{{- end }}
-  IdentityFile ~/.ssh/id_ed25519
-  IdentityFile ~/.ssh/id_rsa
-{{- if (eq .chezmoi.os "darwin") }}
-  IgnoreUnknown UseKeychain
-  UseKeychain yes
-{{- end }}
-{{- if ne .personal "true" }}
-{{- if (eq .chezmoi.os "darwin") }}
-  IdentityAgent "~/Library/Group Containers/2BUA8C4S2C.com.1password/t/agent.sock"
-{{- end }}
-{{- end }}
-  HashKnownHosts yes
-  # Keep idle connections alive on flaky networks
-  ServerAliveInterval 60
-  ServerAliveCountMax 3
-  # Connection multiplexing — fast successive git ops to the same host
-  ControlMaster auto
-  ControlPath ~/.ssh/cm-%r@%h:%p
-  ControlPersist 10m
-  # Modern crypto allow-lists
-  HostKeyAlgorithms ssh-ed25519,ssh-ed25519-cert-v01@openssh.com,sk-ssh-ed25519@openssh.com,sk-ssh-ed25519-cert-v01@openssh.com,rsa-sha2-512,rsa-sha2-512-cert-v01@openssh.com,rsa-sha2-256,rsa-sha2-256-cert-v01@openssh.com
-  KexAlgorithms curve25519-sha256,curve25519-sha256@libssh.org,diffie-hellman-group16-sha512,diffie-hellman-group18-sha512,diffie-hellman-group-exchange-sha256
-  Ciphers chacha20-poly1305@openssh.com,aes256-gcm@openssh.com,aes128-gcm@openssh.com,aes256-ctr,aes192-ctr,aes128-ctr
-  MACs hmac-sha2-512-etm@openssh.com,hmac-sha2-256-etm@openssh.com,umac-128-etm@openssh.com
+# --- Lab and private ranges: short-lived hosts, so host keys are not pinned ---
+Host 192.168.*.* 172.16.*.* 10.*.*.*
+  StrictHostKeyChecking no
+  UserKnownHostsFile /dev/null
+{{- if not .personal }}
 
-Host 192.168.*.*
-  StrictHostKeyChecking no
-  UserKnownHostsFile /dev/null
-Host 172.16.*.*
-  StrictHostKeyChecking no
-  UserKnownHostsFile /dev/null
-Host 10.*.*.*
-  StrictHostKeyChecking no
-  UserKnownHostsFile /dev/null
-{{- if ne .personal "true" }}
-
+# --- Work: GitHub Enterprise Managed Users account ---------------------------
 Host emu
   HostName github.com
   PreferredAuthentications publickey
   IdentityFile ~/.ssh/ghemu
 {{- end }}
+
+# --- Defaults ---------------------------------------------------------------
+Host *
+  # Identities: the post-quantum hybrid ML-DSA key is offered first.
+  IdentityFile ~/.ssh/id_mldsa44_ed25519
+{{- if not .personal }}
+  IdentityFile ~/.ssh/ghemu
+{{- end }}
+  IdentityFile ~/.ssh/id_ed25519
+  IdentityFile ~/.ssh/id_rsa
+{{- if .personal }}
+  # Offer only the keys listed here, which avoids "Too many authentication
+  # failures". Work machines leave this off so all 1Password agent keys work.
+  IdentitiesOnly yes
+{{- else if eq .chezmoi.os "darwin" }}
+  IdentityAgent "~/Library/Group Containers/2BUA8C4S2C.com.1password/t/agent.sock"
+{{- end }}
+  AddKeysToAgent yes
+{{- if eq .chezmoi.os "darwin" }}
+  UseKeychain yes
+{{- end }}
+  # Store new known_hosts entries hashed, so the file doesn't list where you connect
+  HashKnownHosts yes
+  PreferredAuthentications publickey,keyboard-interactive,password
+
+  # Key exchange: hybrid post-quantum first (ML-KEM, then sntrup761), then
+  # classical. No SHA-1 and no groups smaller than 4096 bits.
+{{- if $kex }}
+  KexAlgorithms {{ join "," $kex }}
+{{- end }}
+
+  # Ciphers: AES-256 only, AEAD first. AES-GCM uses hardware AES instructions
+  # (ARMv8, AES-NI) and is the fastest choice on modern CPUs.
+{{- if $ciphers }}
+  Ciphers {{ join "," $ciphers }}
+{{- end }}
+{{- if $macs }}
+  MACs {{ join "," $macs }}
+{{- end }}
+{{- if $mldsa }}
+
+  # Signatures: ML-DSA hybrids go to the front of the defaults, which already
+  # exclude SHA-1 ssh-rsa. The wildcard matches both spellings: Homebrew's
+  # ssh-mldsa44-ed25519 and Apple's ssh-mldsa44-ed25519@openssh.com.
+  HostKeyAlgorithms ^ssh-mldsa44-ed25519*
+  PubkeyAcceptedAlgorithms ^ssh-mldsa44-ed25519*
+{{- end }}
+
+  # Host keys: accept the server's rotated or added keys, for example new
+  # ML-DSA host keys.
+  UpdateHostKeys yes
+
+  # Performance: reuse one TCP+SSH session per host, so later git and ssh
+  # calls skip the handshake.
+  ControlMaster auto
+  ControlPath ~/.ssh/cm/%C
+  ControlPersist 10m
+  Compression no
+  ConnectTimeout 10
+  ServerAliveInterval 60
+  ServerAliveCountMax 3
+
+  # Safe defaults, stated explicitly
+  ForwardAgent no
+  ForwardX11 no
