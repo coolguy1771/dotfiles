@@ -30,3 +30,7 @@ chezmoi apply
 chezmoi diff    # what would change
 chezmoi status # managed files and script run status
 ```
+
+## Agent skills
+
+Skills installed with `npx skills add` are listed in `chezmoi/.chezmoidata/skills.yaml`. Add a source there and run `chezmoi apply`; the install script re-runs whenever the list changes.

@@ -1,0 +1,28 @@
+# Agent skills installed with `npx skills add`. Editing this file re-runs
+# .chezmoiscripts/run_onchange_after_install_skills.sh on the next `chezmoi apply`.
+#
+# source:  GitHub owner/repo
+# skills:  names or globs to install (default: every skill in the source)
+# exclude: names or globs to leave out
+#
+# Order matters: when two sources ship the same skill name, the later one wins.
+agentSkills:
+  agents:
+    - claude-code
+    - cursor
+  sources:
+    - source: vercel-labs/skills
+    - source: vercel-labs/agent-skills
+    - source: anthropics/skills
+    - source: GoogleChrome/modern-web-guidance
+    - source: hashicorp/agent-skills
+    - source: datadog-labs/agent-skills
+    - source: aws/tools-for-devops-agent
+    - source: aws/agent-toolkit-for-aws
+    - source: dsifry/metaswarm
+      exclude: [setup] # clashes with aws/agent-toolkit-for-aws
+    - source: jsonwebtoken/jwt-skills
+    - source: spf13/cli-style
+    - source: cloudflare/security-audit-skill
+    - source: cathrynlavery/diagram-design
+      skills: [diagram-design]
